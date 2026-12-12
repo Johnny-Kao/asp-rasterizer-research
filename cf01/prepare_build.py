@@ -17,7 +17,7 @@ for url,folder,sha in [
     ("https://github.com/NeoGeographyToolkit/libelas.git","libelas","7e9801b97690423b7b413507ff7dca44b7e3fb43"),
     ("https://github.com/visionworkbench/visionworkbench.git","visionworkbench","505d246e4141109853567f2d5d4cb627a96b1e2c")]:
     once("git clone "+url, f"git init {folder}\ngit -C {folder} fetch --depth 1 {url} {sha}\ngit -C {folder} checkout --detach FETCH_HEAD\ngit -C {folder} rev-parse HEAD")
-once('make -j$(nproc)', 'make -j2')
+once('make -j$(nproc)\nans=$?', 'make -j2\nans=$?')
 i=s.index('echo Building VisionWorkbench')
 j=s.index('# Build StereoPipeline',i)
 s=s[:i]+'''echo Building VisionWorkbench
