@@ -1,0 +1,48 @@
+name: CF-01 native materiality
+on:
+  push:
+    paths:
+      - '.github/workflows/cf01-profile.yml'
+      - 'cf01/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-profile:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NeoGeographyToolkit/StereoPipeline
+          ref: f028d112ae32cc4643f568c136fd4e779d1f54f5
+          path: StereoPipeline
+          persist-credentials: false
+      - name: Install fixture and profiling dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-numpy python3-rasterio python3-pyproj time
+          df -h .
+      - name: Verify and instrument exact upstream source
+        run: |
+          test "$(git -C StereoPipeline rev-parse HEAD)" = f028d112ae32cc4643f568c136fd4e779d1f54f5
+          python3 cf01/instrument.py StereoPipeline
+          python3 cf01/prepare_build.py StereoPipeline
+          mkdir -p results
+          git -C StereoPipeline diff -- src/asp/Core/OrthoRasterizer.cc > results/instrumentation.diff
+      - name: Build native point2dem with pinned dependencies
+        working-directory: StereoPipeline
+        run: bash -e -o pipefail cf01-build.sh
+      - name: Profile normal and full-resolution structured cloud cases
+        run: /usr/bin/python3 cf01/profile.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cf01-profile
+          path: |
+            results/*.json
+            results/*.txt
+            results/*.time
+            results/*.diff
+          retention-days: 14
