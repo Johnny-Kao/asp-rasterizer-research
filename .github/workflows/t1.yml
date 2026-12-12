@@ -1,0 +1,54 @@
+name: Rasterizer T1 decision batch
+on:
+  push:
+    paths:
+      - '.github/workflows/t1.yml'
+      - 'tests/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-dem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-numpy python3-rasterio python3-pyproj
+      - name: Download official daily build (tag resolves to pinned ASP SHA)
+        run: |
+          set -euo pipefail
+          git ls-remote https://github.com/NeoGeographyToolkit/StereoPipeline.git refs/tags/2026-12-12-daily-build | grep -q '^f028d112ae32cc4643f568c136fd4e779d1f54f5'
+          curl -fL --retry 3 https://github.com/NeoGeographyToolkit/StereoPipeline/releases/download/2026-12-12-daily-build/StereoPipeline-3.8.0-alpha-2026-12-12-x86_64-Linux.tar.bz2 -o asp.tar.bz2
+          sha256sum asp.tar.bz2
+          mkdir asp
+          tar -xjf asp.tar.bz2 -C asp --strip-components=1
+          echo "POINT2DEM=$PWD/asp/bin/point2dem" >> "$GITHUB_ENV"
+      - name: Native partition-invariance test
+        run: /usr/bin/python3 tests/native_dem.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-dem
+          path: results/
+          retention-days: 7
+  index-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libboost-dev
+      - name: Synthetic ordered query parity and timing
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          g++ -O3 -std=c++17 tests/index_probe.cpp -o /tmp/index-probe
+          /usr/bin/time -v /tmp/index-probe 2>&1 | tee results/index.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: index-probe
+          path: results/
+          retention-days: 7
