@@ -1,0 +1,36 @@
+name: Native DEM T1 diagnostic retry
+on:
+  push:
+    paths:
+      - '.github/workflows/native-retry.yml'
+      - 'diagnostics/native_retry.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-dem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-numpy python3-rasterio python3-pyproj
+      - name: Download official daily build (tag resolves to pinned ASP SHA)
+        run: |
+          set -euo pipefail
+          git ls-remote https://github.com/NeoGeographyToolkit/StereoPipeline.git refs/tags/2026-12-12-daily-build | grep -q '^f028d112ae32cc4643f568c136fd4e779d1f54f5'
+          curl -fL --retry 3 https://github.com/NeoGeographyToolkit/StereoPipeline/releases/download/2026-12-12-daily-build/StereoPipeline-3.8.0-alpha-2026-12-12-x86_64-Linux.tar.bz2 -o asp.tar.bz2
+          sha256sum asp.tar.bz2
+          mkdir asp
+          tar -xjf asp.tar.bz2 -C asp --strip-components=1
+          echo "POINT2DEM=$PWD/asp/bin/point2dem" >> "$GITHUB_ENV"
+      - name: Native partition-invariance test
+        run: /usr/bin/python3 diagnostics/native_retry.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-dem
+          path: results/
+          retention-days: 7
