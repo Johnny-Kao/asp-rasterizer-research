@@ -8,7 +8,7 @@ permissions:
   contents: read
 env:
   BASE: f028d112ae32cc4643f568c136fd4e779d1f54f5
-  STAGING: bf912f7d86d9109e6e4494974b0e187d0e2303a1
+  STAGING: 96e9a68b1ab342c7698976a8c0ed2a0b1e8dd977
 jobs:
   qc:
     runs-on: ubuntu-24.04
@@ -16,18 +16,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Johnny-Kao/StereoPipeline
-          ref: bf912f7d86d9109e6e4494974b0e187d0e2303a1
-          fetch-depth: 3
+          ref: 96e9a68b1ab342c7698976a8c0ed2a0b1e8dd977
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify submission history and static scope
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$STAGING"
-          test "$(git rev-parse HEAD~2)" = "$BASE"
+          git merge-base --is-ancestor "$BASE" HEAD
           git diff --check "$BASE" HEAD
           git diff --stat "$BASE" HEAD
-          test "$(git diff --name-only "$BASE" HEAD | sort)" = "$(printf '%s\n' src/asp/Core/OrthoRasterizer.cc src/asp/Core/tests/test_point2dem_tile_halo.py | sort)"
-          python3 -m py_compile src/asp/Core/tests/test_point2dem_tile_halo.py
+          test "$(git diff --name-only "$BASE" HEAD | sort)" = "$(printf '%s\n' docs/news.rst src/asp/Core/OrthoRasterizer.cc | sort)"
+          git diff --exit-code bf912f7d86d9109e6e4494974b0e187d0e2303a1 HEAD -- src/asp/Core/OrthoRasterizer.cc
+          git diff --exit-code "$BASE" HEAD -- AUTHORS.rst
+          git diff "$BASE" HEAD -- docs/news.rst
           git diff "$BASE" HEAD -- src/asp/Core/OrthoRasterizer.cc
   native-t3:
     runs-on: ubuntu-24.04-arm
@@ -37,9 +39,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Johnny-Kao/StereoPipeline
-          ref: bf912f7d86d9109e6e4494974b0e187d0e2303a1
+          ref: 96e9a68b1ab342c7698976a8c0ed2a0b1e8dd977
           path: StereoPipeline
-          fetch-depth: 3
+          fetch-depth: 0
           persist-credentials: false
       - name: Install fixture and resource measurement dependencies
         run: |
@@ -50,10 +52,10 @@ jobs:
           set -euo pipefail
           mkdir -p results
           test "$(git -C StereoPipeline rev-parse HEAD)" = "$STAGING"
-          test "$(git -C StereoPipeline rev-parse HEAD~2)" = "$BASE"
+          git -C StereoPipeline merge-base --is-ancestor "$BASE" HEAD
           git -C StereoPipeline diff --check "$BASE" "$STAGING"
           git -C StereoPipeline diff "$BASE" "$STAGING" > results/staging.diff
-          cp StereoPipeline/src/asp/Core/tests/test_point2dem_tile_halo.py results/formal-regression.py
+          git -C StereoPipeline show bf912f7d86d9109e6e4494974b0e187d0e2303a1:src/asp/Core/tests/test_point2dem_tile_halo.py > results/formal-regression.py
           git -C StereoPipeline checkout --detach "$BASE"
           python3 cf01/prepare_build.py StereoPipeline
       - name: Build exact upstream baseline
@@ -85,7 +87,7 @@ jobs:
           /usr/bin/time -v -o results/staging-resource.txt /usr/bin/python3 cf02/regression.py candidate
           export LD_LIBRARY_PATH="$ASP_PROFILE_LIBS"
           export ISISROOT="$ASP_ENV_PATH" PROJ_DATA="$ASP_ENV_PATH/share/proj" PROJ_LIB="$ASP_ENV_PATH/share/proj" GDAL_DATA="$ASP_ENV_PATH/share/gdal"
-          /usr/bin/python3 StereoPipeline/src/asp/Core/tests/test_point2dem_tile_halo.py "$POINT2DEM" > results/formal-green.txt 2>&1
+          /usr/bin/python3 results/formal-regression.py "$POINT2DEM" > results/formal-green.txt 2>&1
           echo "FORMAL_REGRESSION_GREEN"
           cat results/baseline-resource.txt results/staging-resource.txt
       - uses: actions/upload-artifact@v4
