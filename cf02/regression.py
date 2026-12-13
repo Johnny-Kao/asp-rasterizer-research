@@ -82,10 +82,10 @@ def compare(a,b):
 
 def read_result(meta):
     with rasterio.open(meta["filename"]) as ds:
-        return dict(meta,data=ds.read(1,masked=True),transform=ds.transform,crs=ds.crs)
+        return dict(meta,data=ds.read(1,masked=True),transform=ds.transform,crs=ds.crs,shape=ds.shape)
 
 def full_compare(a,b):
-    assert a["shape"]==b["shape"] and a["transform"]==b["transform"] and a["crs"]==b["crs"]
+    assert a["shape"]==b["shape"] and a["transform"]==b["transform"] and a["crs"]==b["crs"], (a["label"],a["shape"],b["shape"],a["transform"],b["transform"],a["crs"],b["crs"])
     ma=np.ma.getmaskarray(a["data"]);mb=np.ma.getmaskarray(b["data"])
     assert np.array_equal(ma,mb),(a["label"],"mask mismatch")
     aa=a["data"].data[~ma];bb=b["data"].data[~mb]
