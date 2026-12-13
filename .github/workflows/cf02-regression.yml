@@ -1,0 +1,57 @@
+name: CF-02 native minimal fix regression
+on:
+  push:
+    paths:
+      - '.github/workflows/cf02-regression.yml'
+      - 'cf02/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-red-green:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NeoGeographyToolkit/StereoPipeline
+          ref: f028d112ae32cc4643f568c136fd4e779d1f54f5
+          path: StereoPipeline
+          persist-credentials: false
+      - name: Install native fixture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-numpy python3-rasterio python3-pyproj time
+          df -h .
+      - name: Prepare pinned baseline build
+        run: |
+          test "$(git -C StereoPipeline rev-parse HEAD)" = f028d112ae32cc4643f568c136fd4e779d1f54f5
+          git -C StereoPipeline diff --exit-code
+          python3 cf01/prepare_build.py StereoPipeline
+          mkdir -p results
+      - name: Compile unmodified native baseline
+        working-directory: StereoPipeline
+        run: bash -e -o pipefail cf01-build.sh
+      - name: RED and control regression
+        run: /usr/bin/python3 cf02/regression.py baseline
+      - name: Apply minimal candidate and rebuild same target
+        run: |
+          set -eo pipefail
+          python3 cf02/apply_fix.py StereoPipeline
+          git -C StereoPipeline diff --check
+          git -C StereoPipeline diff -- src/asp/Core/OrthoRasterizer.cc | tee results/candidate.diff
+          test "$(git -C StereoPipeline diff --name-only)" = src/asp/Core/OrthoRasterizer.cc
+          source "$ASP_ENV_PATH/bin/activate"
+          "$ASP_ENV_PATH/bin/cmake" --build StereoPipeline/build --parallel 2 --target point2dem > results/build-candidate.txt 2>&1 || { tail -n 120 results/build-candidate.txt; exit 1; }
+      - name: GREEN and unchanged control regression
+        run: /usr/bin/python3 cf02/regression.py candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cf02-native-red-green
+          path: |
+            results/**/*.json
+            results/**/*.txt
+            results/**/*.diff
+          retention-days: 14
