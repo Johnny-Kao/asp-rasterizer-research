@@ -1,0 +1,100 @@
+name: CF-02 Staging T3 QC
+on:
+  push:
+    paths:
+      - '.github/workflows/cf02-staging-t3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  BASE: f028d112ae32cc4643f568c136fd4e779d1f54f5
+  STAGING: bf912f7d86d9109e6e4494974b0e187d0e2303a1
+jobs:
+  qc:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Johnny-Kao/StereoPipeline
+          ref: bf912f7d86d9109e6e4494974b0e187d0e2303a1
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify submission history and static scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$STAGING"
+          test "$(git rev-parse HEAD~2)" = "$BASE"
+          git diff --check "$BASE" HEAD
+          git diff --stat "$BASE" HEAD
+          test "$(git diff --name-only "$BASE" HEAD | sort)" = "$(printf '%s\n' src/asp/Core/OrthoRasterizer.cc src/asp/Core/tests/test_point2dem_tile_halo.py | sort)"
+          python3 -m py_compile src/asp/Core/tests/test_point2dem_tile_halo.py
+          git diff "$BASE" HEAD -- src/asp/Core/OrthoRasterizer.cc
+  native-t3:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Johnny-Kao/StereoPipeline
+          ref: bf912f7d86d9109e6e4494974b0e187d0e2303a1
+          path: StereoPipeline
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Install fixture and resource measurement dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-numpy python3-rasterio python3-pyproj time
+      - name: Verify exact selected delta against research
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          test "$(git -C StereoPipeline rev-parse HEAD)" = "$STAGING"
+          test "$(git -C StereoPipeline rev-parse HEAD~2)" = "$BASE"
+          git -C StereoPipeline diff --check "$BASE" "$STAGING"
+          git -C StereoPipeline diff "$BASE" "$STAGING" > results/staging.diff
+          cp StereoPipeline/src/asp/Core/tests/test_point2dem_tile_halo.py results/formal-regression.py
+          git -C StereoPipeline checkout --detach "$BASE"
+          python3 cf01/prepare_build.py StereoPipeline
+      - name: Build exact upstream baseline
+        working-directory: StereoPipeline
+        run: bash -e -o pipefail cf01-build.sh
+      - name: Baseline RED and resource baseline
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/baseline-resource.txt /usr/bin/python3 cf02/regression.py baseline
+          export LD_LIBRARY_PATH="$ASP_PROFILE_LIBS"
+          export ISISROOT="$ASP_ENV_PATH" PROJ_DATA="$ASP_ENV_PATH/share/proj" PROJ_LIB="$ASP_ENV_PATH/share/proj" GDAL_DATA="$ASP_ENV_PATH/share/gdal"
+          set +e
+          /usr/bin/python3 results/formal-regression.py "$POINT2DEM" > results/formal-red.txt 2>&1
+          code=$?
+          set -e
+          test "$code" = 1
+          grep -q 'Raster values changed with tile phase' results/formal-red.txt
+      - name: Rebuild exact Staging HEAD
+        run: |
+          set -eo pipefail
+          git -C StereoPipeline checkout --detach "$STAGING"
+          test "$(git -C StereoPipeline rev-parse HEAD)" = "$STAGING"
+          git -C StereoPipeline diff --exit-code
+          source "$ASP_ENV_PATH/bin/activate"
+          "$ASP_ENV_PATH/bin/cmake" --build StereoPipeline/build --parallel 2 --target point2dem > results/build-staging.txt 2>&1 || { tail -n 120 results/build-staging.txt; exit 1; }
+      - name: Staging GREEN and unchanged controls
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/staging-resource.txt /usr/bin/python3 cf02/regression.py candidate
+          export LD_LIBRARY_PATH="$ASP_PROFILE_LIBS"
+          export ISISROOT="$ASP_ENV_PATH" PROJ_DATA="$ASP_ENV_PATH/share/proj" PROJ_LIB="$ASP_ENV_PATH/share/proj" GDAL_DATA="$ASP_ENV_PATH/share/gdal"
+          /usr/bin/python3 StereoPipeline/src/asp/Core/tests/test_point2dem_tile_halo.py "$POINT2DEM" > results/formal-green.txt 2>&1
+          echo "FORMAL_REGRESSION_GREEN"
+          cat results/baseline-resource.txt results/staging-resource.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cf02-staging-t3
+          path: |
+            results/**/*.json
+            results/**/*.txt
+            results/**/*.diff
+            results/formal-regression.py
+          retention-days: 30
