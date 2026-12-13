@@ -139,7 +139,7 @@ oracle=[]
 for label in ["filter-count-shift0","filter-count-shift32"]:
     item=by_label[label];t=item["transform"];a=item["data"]
     log=(out/(label+".txt")).read_text()
-    reported=re.search(r"auto-estimated grid size of ([0-9.eE+-]+)",log)
+    reported=re.search(r"auto-estimated grid size of (\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)",log)
     assert reported and abs(float(reported.group(1))-oracle_radius)<1e-6, (label,reported)
     assert oracle_radius>5.0
     for row in [100,254,255,256,257,510,511,512,513]:
