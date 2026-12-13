@@ -127,23 +127,33 @@ for group,spacing,radius,filter_name,tap,shifts,control in groups:
         if control or mode=="candidate":
             assert unchanged(comparison),comparison
 
-# Independent neighbor-count oracle on the regular 10 m input cloud. Sample
-# positions are off the exact radius boundary and include both sides of seams.
+# The default radius is the interquartile mean of subblock bbox widths
+# divided by subblock size, not the nominal point-to-point spacing.
+# A full 16-point row spans 15 intervals of 10 m; the partial edge blocks
+# fall outside the middle 25%-75% of samples for this 72x72 fixture.
+# Derive the oracle radius from the fixture geometry, and independently
+# verify that the native run reports the expected estimated spacing.
+oracle_radius=15.0*10.0/16.0
+import re
 oracle=[]
 for label in ["filter-count-shift0","filter-count-shift32"]:
     item=by_label[label];t=item["transform"];a=item["data"]
+    log=(out/(label+".txt")).read_text()
+    reported=re.search(r"auto-estimated grid size of ([0-9.eE+-]+)",log)
+    assert reported and abs(float(reported.group(1))-oracle_radius)<1e-6, (label,reported)
+    assert oracle_radius>5.0
     for row in [100,254,255,256,257,510,511,512,513]:
         for col in [100,254,255,256,257,510,511,512,513]:
             px=t.c+(col+0.5)*t.a;py=t.f+(row+0.5)*t.e
             dist2=(x-px)**2+(y-py)**2
-            assert np.min(np.abs(dist2-100))>0.01
-            expected=int(np.count_nonzero(dist2<=100))
+            assert np.min(np.abs(dist2-oracle_radius**2))>0.01
+            expected=int(np.count_nonzero(dist2<=oracle_radius**2))
             observed=float(a.data[row,col])
             oracle.append({"label":label,"row":row,"col":col,"expected":expected,"observed":observed})
 assert len(oracle)==162
 oracle_fail=sum(o["expected"]!=o["observed"] for o in oracle)
 print("CF02_COUNT_ORACLE",mode,"fail",oracle_fail,"total",len(oracle),flush=True)
-report=dict(mode=mode,scope="pinned native source, synthetic polar point cloud",fixture_sha256=hashlib.sha256(cloud.read_bytes()).hexdigest(),cases=cases,comparisons=comparisons,oracle=oracle,oracle_fail=oracle_fail,control_labels=control_labels)
+report=dict(mode=mode,scope="pinned native source, synthetic polar point cloud",fixture_sha256=hashlib.sha256(cloud.read_bytes()).hexdigest(),cases=cases,comparisons=comparisons,oracle_radius=oracle_radius,oracle=oracle,oracle_fail=oracle_fail,control_labels=control_labels)
 (out/"report.json").write_text(json.dumps(report,indent=2))
 if mode=="baseline":
     original=[r for r in comparisons if r["group"]=="default" and r["offset_pixels"]!=[0,0]]
